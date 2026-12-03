@@ -192,13 +192,27 @@
       pendingWeeklyChange.effectiveDate=$('#weeklyStartDate').value;
     },true);
     const renderStudentsWithReset=renderStudentList;
+    function teachingLogsSinceReset(student){
+      const logs=data.teachingLogs.filter(log=>String(log.studentId)===String(student.id));
+      if(!student.resetDate||!student.resetAt)return logs;
+      return logs.filter(log=>{
+        if(log.date>student.resetDate)return true;
+        if(log.date<student.resetDate)return false;
+        const start=(log.slotLabel||data.rows[log.slot]||'').match(/^\s*(\d{1,2}):(\d{2})/);
+        if(!start)return false;
+        const lessonStart=new Date(log.date+'T'+start[1].padStart(2,'0')+':'+start[2]+':00').getTime();
+        return lessonStart>=student.resetAt;
+      });
+    }
     renderStudentList=function(){
       renderStudentsWithReset();
+      const currentLogs=data.students.flatMap(teachingLogsSinceReset),makeupTotal=currentLogs.filter(log=>log.type==='makeup').length;
+      $('#studentCount').textContent=currentLogs.length+' buổi · '+makeupTotal+' buổi dạy bù';
       document.querySelectorAll('.student-row .student-actions').forEach(actions=>{
         const studentButton=actions.parentElement.querySelector('[data-open-student]');
         const student=data.students.find(entry=>String(entry.id)===studentButton.dataset.openStudent);
-        const lessonCount=data.teachingLogs.filter(log=>String(log.studentId)===String(student.id)).length;
-        actions.parentElement.querySelector('.student-summary').textContent+=' · '+formatMoney(Number(student.feePerLesson)||0)+'/buổi · Tổng '+formatMoney(lessonCount*(Number(student.feePerLesson)||0));
+        const logs=teachingLogsSinceReset(student),lessonCount=logs.length,makeupCount=logs.filter(log=>log.type==='makeup').length;
+        actions.parentElement.querySelector('.student-summary').textContent=lessonCount+' buổi · '+makeupCount+' buổi dạy bù · '+formatMoney(Number(student.feePerLesson)||0)+'/buổi · Tổng '+formatMoney(lessonCount*(Number(student.feePerLesson)||0));
         const reset=document.createElement('button');
         reset.type='button';
         reset.className='secondary';
@@ -212,19 +226,16 @@
     renderTeaching=function(){
       renderTeachingWithTuition();
       const student=data.students.find(entry=>String(entry.id)===String(activeStudent));
-      if(student){const lessonCount=data.teachingLogs.filter(log=>String(log.studentId)===String(student.id)).length;$('#selectedStudentSummary').textContent+=' · '+formatMoney(Number(student.feePerLesson)||0)+'/buổi · Tổng '+formatMoney(lessonCount*(Number(student.feePerLesson)||0))}
+      if(student){const logs=teachingLogsSinceReset(student),lessonCount=logs.length,makeupCount=logs.filter(log=>log.type==='makeup').length;$('#selectedStudentSummary').textContent=lessonCount+' buổi đã ghi nhận · '+makeupCount+' buổi dạy bù · '+formatMoney(Number(student.feePerLesson)||0)+'/buổi · Tổng '+formatMoney(lessonCount*(Number(student.feePerLesson)||0))}
     };
     $('#studentList').addEventListener('click',e=>{
       const button=e.target.closest('[data-reset-student]');
       if(!button)return;
       const student=data.students.find(entry=>String(entry.id)===button.dataset.resetStudent);
-      if(!student||!confirm('Reset số buổi và làm mới lịch sử của '+student.name+' từ thời điểm hiện tại?'))return;
-      student.resetDate=dateValue(new Date());
-      student.resetAt=Date.now();
-      data.teachingLogs=data.teachingLogs.filter(log=>String(log.studentId)!==String(student.id));
-      const itemIds=new Set([...data.items,...data.makeups].filter(item=>String(item.studentId)===String(student.id)).map(item=>String(item.id)));
-      data.skippedLessons=data.skippedLessons.filter(id=>!itemIds.has(id.split('|').at(-1)));
-      data.deletedTeachingLogs=data.deletedTeachingLogs.filter(id=>!itemIds.has(id.split('|').at(-1)));
+      if(!student||!confirm('Reset số buổi của '+student.name+' từ thời điểm xác nhận? Lịch dạy và lịch sử cũ sẽ được giữ nguyên.'))return;
+      const resetAt=Date.now();
+      student.resetDate=dateValue(new Date(resetAt));
+      student.resetAt=resetAt;
       renderStudentList();
       renderTeaching();
       save();

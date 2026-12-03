@@ -232,12 +232,29 @@
       const button=e.target.closest('[data-reset-student]');
       if(!button)return;
       const student=data.students.find(entry=>String(entry.id)===button.dataset.resetStudent);
-      if(!student||!confirm('Reset số buổi của '+student.name+' từ thời điểm xác nhận? Lịch dạy và lịch sử cũ sẽ được giữ nguyên.'))return;
+      if(!student||!confirm('Reset số buổi của '+student.name+' từ thời điểm xác nhận? Lịch dạy và lịch sử cũ được giữ nguyên; bài tập chỉ giữ lại ngày gần nhất với ngày reset.'))return;
       const resetAt=Date.now();
       student.resetDate=dateValue(new Date(resetAt));
       student.resetAt=resetAt;
+      const assignments=Array.isArray(student.homeworkAssignments)?student.homeworkAssignments:[];
+      const resetDay=new Date(student.resetDate+'T00:00:00').getTime();
+      let closestDate=null,closestDistance=Infinity;
+      for(const assignment of assignments){
+        if(!assignment?.date)continue;
+        const assignmentDay=new Date(assignment.date+'T00:00:00').getTime();
+        if(!Number.isFinite(assignmentDay))continue;
+        const distance=Math.abs(assignmentDay-resetDay);
+        if(distance<closestDistance||(distance===closestDistance&&assignment.date>closestDate)){
+          closestDate=assignment.date;
+          closestDistance=distance;
+        }
+      }
+      student.homeworkAssignments=closestDate?assignments.filter(assignment=>assignment.date===closestDate):[];
+      student.homeworkAssigned=student.homeworkAssignments.length>0;
+      student.homeworkNote='';
       renderStudentList();
       renderTeaching();
+      renderHomeworkStudents();
       save();
     });
     syncAutoLogs=function(){
